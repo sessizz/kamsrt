@@ -1,5 +1,6 @@
 import AVFoundation
 import UIKit
+import HaishinKit
 
 class CameraManager: NSObject, ObservableObject {
     @Published var isSessionRunning = false
@@ -8,6 +9,9 @@ class CameraManager: NSObject, ObservableObject {
     private let session = AVCaptureSession()
     private let videoOutput = AVCaptureVideoDataOutput()
     private let sessionQueue = DispatchQueue(label: "camera.session.queue")
+    
+    // HaishinKit için
+    var currentCamera: AVCaptureDevice?
     
     weak var delegate: CameraManagerDelegate?
     
@@ -30,6 +34,7 @@ class CameraManager: NSObject, ObservableObject {
                 return
             }
             
+            self.currentCamera = videoDevice
             self.session.addInput(videoInput)
             
             // Video output
@@ -97,8 +102,14 @@ class CameraManager: NSObject, ObservableObject {
                 return
             }
             
+            self.currentCamera = videoDevice
             self.session.addInput(videoInput)
             self.session.commitConfiguration()
+            
+            // Delegate'e bildir
+            DispatchQueue.main.async {
+                self.delegate?.cameraManager(self, didSwitchCamera: videoDevice)
+            }
         }
     }
 }
@@ -112,4 +123,11 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
 
 protocol CameraManagerDelegate: AnyObject {
     func cameraManager(_ manager: CameraManager, didOutput sampleBuffer: CMSampleBuffer)
+    func cameraManager(_ manager: CameraManager, didSwitchCamera camera: AVCaptureDevice)
+}
+
+extension CameraManagerDelegate {
+    func cameraManager(_ manager: CameraManager, didSwitchCamera camera: AVCaptureDevice) {
+        // Opsiyonel implementasyon
+    }
 }

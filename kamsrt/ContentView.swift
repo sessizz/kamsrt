@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import HaishinKit
 
 struct ContentView: View {
     @StateObject private var cameraManager = CameraManager()
@@ -24,10 +25,12 @@ struct ContentView: View {
                             .textFieldStyle(RoundedBorderTextFieldStyle())
                             .keyboardType(.numbersAndPunctuation)
                             .autocapitalization(.none)
+                            .disabled(viewModel.isStreaming)
                         
                         TextField("Port", text: $viewModel.port)
                             .textFieldStyle(RoundedBorderTextFieldStyle())
                             .keyboardType(.numberPad)
+                            .disabled(viewModel.isStreaming)
                     }
                     .padding(.horizontal)
                     
@@ -53,6 +56,7 @@ struct ContentView: View {
                                 .background(Color.blue.opacity(0.7))
                                 .clipShape(Circle())
                         }
+                        .disabled(viewModel.isStreaming)
                         
                         Button(action: {
                             if viewModel.isStreaming {
@@ -103,12 +107,11 @@ struct CameraPreviewView: UIViewRepresentable {
     }
 }
 
-class StreamViewModel: NSObject, ObservableObject, CameraManagerDelegate, VideoEncoderDelegate, SRTStreamerDelegate {
+class StreamViewModel: NSObject, ObservableObject, CameraManagerDelegate, SRTStreamerDelegate {
     @Published var host: String = "192.168.1.100"
     @Published var port: String = "6000"
     @Published var isStreaming = false
     
-    private var videoEncoder: VideoEncoder?
     private var srtStreamer: SRTStreamer?
     weak var cameraManager: CameraManager?
     
@@ -118,41 +121,47 @@ class StreamViewModel: NSObject, ObservableObject, CameraManagerDelegate, VideoE
             return
         }
         
-        // Video encoder oluştur
-        let encoder = VideoEncoder()
-        encoder.delegate = self
-        self.videoEncoder = encoder
+        guard let camera = cameraManager.currentCamera else {
+            print("Kamera bulunamadı")
+            return
+        }
         
         // SRT streamer oluştur ve bağlan
         let streamer = SRTStreamer(host: host, port: portValue)
         streamer.delegate = self
-        self.srtStreamer = streamer
-        streamer.connect()
+        streamer.setupStream(with: camera)
+        streamer.attachCamera(camera)
+        streamer.start()
         
+        self.srtStreamer = streamer
         isStreaming = true
     }
     
     func stopStreaming(cameraManager: CameraManager) {
-        srtStreamer?.disconnect()
+        srtStreamer?.stop()
         srtStreamer = nil
-        videoEncoder = nil
         isStreaming = false
     }
     
     // MARK: - CameraManagerDelegate
     func cameraManager(_ manager: CameraManager, didOutput sampleBuffer: CMSampleBuffer) {
-        guard isStreaming else { return }
-        videoEncoder?.encode(sampleBuffer: sampleBuffer)
+        // HaishinKit kendi encoding'ini yaptığı için bu metod artık gerekli değil
+        // Ancak gerekirse kullanılabilir
     }
     
-    // MARK: - VideoEncoderDelegate
-    func videoEncoder(_ encoder: VideoEncoder, didEncode sampleBuffer: CMSampleBuffer) {
-        srtStreamer?.sendSampleBuffer(sampleBuffer)
+    func cameraManager(_ manager: CameraManager, didSwitchCamera camera: AVCaptureDevice) {
+        // Kamera değiştiğinde stream'i güncelle
+        if isStreaming {
+            srtStreamer?.attachCamera(camera)
+        }
     }
     
     // MARK: - SRTStreamerDelegate
     func srtStreamerDidConnect(_ streamer: SRTStreamer) {
         print("SRT bağlantısı başarılı")
+        DispatchQueue.main.async {
+            // Bağlantı başarılı olduğunda UI'ı güncelle
+        }
     }
     
     func srtStreamer(_ streamer: SRTStreamer, didFailWithError error: Error) {
